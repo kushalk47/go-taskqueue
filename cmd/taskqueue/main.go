@@ -94,7 +94,7 @@ func run() error {
 			return fmt.Errorf("redis url: %w", err)
 		}
 		rdb := redis.NewClient(opt)
-		defer rdb.Close()
+		defer func() { _ = rdb.Close() }()
 		st = store.NewPostgres(pool)
 		dl = delayed.NewRedis(rdb, "tq:delayed")
 		limiter = ratelimit.NewRedis(rdb, "tq:rl:")
@@ -106,7 +106,7 @@ func run() error {
 	svc := queue.NewService(cfg.Queue, queue.Deps{Store: st, Delayed: dl, Limiter: limiter, Metrics: m, Log: log})
 	metrics.RegisterQueueDepth(reg, svc.StoreStats, 5*time.Second)
 
-	lis, err := net.Listen("tcp", cfg.GRPCAddr)
+	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
 		return err
 	}

@@ -39,8 +39,8 @@ func (r *Redis) Add(ctx context.Context, id string, at time.Time) error {
 
 // Due implements Scheduler.
 func (r *Redis) Due(ctx context.Context, now time.Time, limit int) ([]string, error) {
-	return r.rdb.ZRangeByScore(ctx, r.key, &redis.ZRangeBy{
-		Min: "-inf", Max: formatMillis(now), Count: int64(limit),
+	return r.rdb.ZRangeArgs(ctx, redis.ZRangeArgs{
+		Key: r.key, ByScore: true, Start: "-inf", Stop: formatMillis(now), Count: int64(limit),
 	}).Result()
 }
 

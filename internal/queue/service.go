@@ -223,14 +223,15 @@ func (s *Service) leaseOnce(ctx context.Context, r LeaseRequest) ([]*job.Job, er
 	limited := s.limiter != nil && rate > 0
 	if limited {
 		granted, err := s.limiter.Take(ctx, "lease:"+r.Queue, rate, burst, limit)
-		if err != nil {
+		switch {
+		case err != nil:
 			// Fail open: a Redis outage should not stop job processing.
 			s.log.WarnContext(ctx, "rate limiter unavailable; not limiting", "err", err)
 			limited = false
-		} else if granted == 0 {
+		case granted == 0:
 			s.metrics.RateLimited.WithLabelValues(r.Queue).Inc()
 			return nil, nil
-		} else {
+		default:
 			limit = granted
 		}
 	}
