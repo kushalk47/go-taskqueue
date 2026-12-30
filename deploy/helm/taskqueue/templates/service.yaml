@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "taskqueue.fullname" . }}
+  labels:
+    {{- include "taskqueue.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "taskqueue.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - name: grpc
+      port: {{ .Values.service.grpcPort }}
+      targetPort: grpc
+    - name: http
+      port: {{ .Values.service.httpPort }}
+      targetPort: http
+---
+# Per-call gRPC balancing: dial dns:///<release>-headless:<port> with round_robin.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "taskqueue.fullname" . }}-headless
+  labels:
+    {{- include "taskqueue.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "taskqueue.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  ports:
+    - name: grpc
+      port: {{ .Values.service.grpcPort }}
+      targetPort: grpc

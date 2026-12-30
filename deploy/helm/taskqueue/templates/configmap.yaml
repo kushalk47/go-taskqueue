@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "taskqueue.fullname" . }}
+  labels:
+    {{- include "taskqueue.labels" . | nindent 4 }}
+data:
+  TQ_GRPC_ADDR: ":{{ .Values.service.grpcPort }}"
+  TQ_HTTP_ADDR: ":{{ .Values.service.httpPort }}"
+  TQ_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  TQ_MAX_ATTEMPTS: {{ .Values.config.maxAttempts | quote }}
+  TQ_DEFAULT_LEASE: {{ .Values.config.defaultLease | quote }}
+  TQ_BACKOFF_BASE: {{ .Values.config.backoffBase | quote }}
+  TQ_BACKOFF_MAX: {{ .Values.config.backoffMax | quote }}
+  TQ_LEASE_RATE: {{ .Values.config.leaseRate | quote }}
+  TQ_LEASE_BURST: {{ .Values.config.leaseBurst | quote }}
+  TQ_QUEUE_RATES: {{ .Values.config.queueRates | quote }}
+  TQ_SHUTDOWN_TIMEOUT: {{ .Values.config.shutdownTimeout | quote }}
+  {{- if .Values.otel.endpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
+  {{- end }}

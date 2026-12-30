@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taskqueue-worker
+  labels:
+    app.kubernetes.io/name: taskqueue
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: taskqueue
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: taskqueue
+        app.kubernetes.io/component: worker
+    spec:
+      # Longer than the worker's 30s drain so SIGTERM never turns into SIGKILL mid-job.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/kushalk47/go-taskqueue-worker:latest
+          env:
+            - name: TQ_SERVER_ADDR
+              value: taskqueue:50051
+            - name: TQ_QUEUE
+              value: default
+            - name: TQ_CONCURRENCY
+              value: "4"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

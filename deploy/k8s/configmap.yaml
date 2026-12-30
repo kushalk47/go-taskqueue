@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taskqueue-config
+  labels:
+    app.kubernetes.io/name: taskqueue
+data:
+  TQ_GRPC_ADDR: ":50051"
+  TQ_HTTP_ADDR: ":9090"
+  TQ_LOG_LEVEL: "info"
+  TQ_MAX_ATTEMPTS: "5"
+  TQ_DEFAULT_LEASE: "30s"
+  TQ_BACKOFF_BASE: "2s"
+  TQ_BACKOFF_MAX: "1h"
+  TQ_LEASE_RATE: "0"
+  TQ_SHUTDOWN_TIMEOUT: "20s"

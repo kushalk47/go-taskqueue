@@ -1,0 +1,70 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/kushalk47/go-taskqueue
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+# Connection strings. Prefer existingSecret in real clusters; the inline values
+# below create a Secret for you and are only meant for trying the chart out.
+existingSecret: ""   # a Secret with keys database-url and redis-url
+databaseUrl: ""
+redisUrl: ""
+
+config:
+  logLevel: info
+  maxAttempts: 5
+  defaultLease: 30s
+  backoffBase: 2s
+  backoffMax: 1h
+  leaseRate: 0       # jobs/second per queue, 0 = unlimited
+  leaseBurst: 100
+  queueRates: ""     # e.g. "emails=50,reports=5"
+  shutdownTimeout: 20s
+
+otel:
+  endpoint: ""       # e.g. http://otel-collector:4317 ; empty disables span export
+
+service:
+  type: ClusterIP
+  grpcPort: 50051
+  httpPort: 9090
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: false     # needs the Prometheus Operator CRDs
+
+worker:
+  enabled: false
+  replicaCount: 2
+  image:
+    repository: ghcr.io/kushalk47/go-taskqueue-worker
+    tag: ""
+  queue: default
+  concurrency: 4
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

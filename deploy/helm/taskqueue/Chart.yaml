@@ -1,0 +1,6 @@
+apiVersion: v2
+name: taskqueue
+description: Distributed task queue server (gRPC, Postgres, Redis) with optional example workers
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
