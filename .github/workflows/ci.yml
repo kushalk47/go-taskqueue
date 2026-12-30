@@ -57,13 +57,40 @@ jobs:
       - name: Integration tests (Postgres + Redis via testcontainers)
         run: go test -race -tags integration -count=1 -timeout 10m ./test/integration/...
 
-  deploy-manifests:
+  helm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - run: |
-          helm lint deploy/helm/taskqueue --set databaseUrl=postgres://x --set redisUrl=redis://y
-          helm template taskqueue deploy/helm/taskqueue --set databaseUrl=postgres://x --set redisUrl=redis://y --set worker.enabled=true > /dev/null
-      - run: docker build --target server -t go-taskqueue:ci .
-      - run: docker build --target worker -t go-taskqueue-worker:ci .
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar -xz -C /usr/local/bin kubeconform
+      - name: Lint, render and schema-validate the chart
+        run: make helm-lint
+
+  kind:
+    runs-on: ubuntu-latest
+    needs: helm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: taskqueue
+          config: deploy/kind/kind-config.yaml
+      - name: Build images, load them into kind, install the chart
+        run: make deploy-kind
+      - name: Smoke test (enqueue over gRPC, a worker completes the job)
+        run: make smoke
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs -l app.kubernetes.io/component=server --tail=100 --prefix || true
+          kubectl logs -l app.kubernetes.io/component=worker --tail=100 --prefix || true
