@@ -1,0 +1,23 @@
+# Values for the kind test cluster (see `make deploy-kind`).
+# Images are built locally and loaded into kind, so never pull.
+image:
+  repository: go-taskqueue
+  tag: dev
+  pullPolicy: Never
+
+databaseUrl: postgres://taskqueue:taskqueue@postgres:5432/taskqueue?sslmode=disable
+redisUrl: redis://redis:6379/0
+
+replicaCount: 2
+autoscaling:
+  enabled: false   # kind has no metrics-server; the HPA is validated by kubeconform instead
+
+worker:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: go-taskqueue-worker
+    tag: dev
+    pullPolicy: Never
+  autoscaling:
+    enabled: false
