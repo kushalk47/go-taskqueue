@@ -1,0 +1,138 @@
+syntax = "proto3";
+
+package taskqueue.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/kushalk47/go-taskqueue/gen/taskqueue/v1;taskqueuev1";
+
+// TaskQueueService is the client-facing API of the queue.
+service TaskQueueService {
+  // Enqueue stores a job. Re-sending the same (queue, idempotency_key) returns
+  // the original job instead of creating a duplicate.
+  rpc Enqueue(EnqueueRequest) returns (EnqueueResponse);
+  // Lease long-polls for ready jobs and hands them to the caller for
+  // lease_duration. A job that is neither acked nor nacked in time is
+  // redelivered (at-least-once).
+  rpc Lease(LeaseRequest) returns (LeaseResponse);
+  // Ack marks a leased job as done.
+  rpc Ack(AckRequest) returns (AckResponse);
+  // Nack reports a failed attempt. The job is retried with backoff until it
+  // runs out of attempts, then moves to the dead-letter queue.
+  rpc Nack(NackRequest) returns (NackResponse);
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+  // GetQueueStats returns per-status job counts (the dead count is the DLQ size).
+  rpc GetQueueStats(GetQueueStatsRequest) returns (GetQueueStatsResponse);
+}
+
+enum JobStatus {
+  JOB_STATUS_UNSPECIFIED = 0;
+  JOB_STATUS_SCHEDULED = 1; // waiting for run_at (delayed or backing off)
+  JOB_STATUS_PENDING = 2;   // ready to be leased
+  JOB_STATUS_LEASED = 3;    // held by a worker
+  JOB_STATUS_SUCCEEDED = 4;
+  JOB_STATUS_DEAD = 5; // dead-letter queue
+}
+
+message Job {
+  string id = 1;
+  string queue = 2;
+  string type = 3;
+  bytes payload = 4;
+  int32 priority = 5;
+  JobStatus status = 6;
+  int32 attempts = 7;
+  int32 max_attempts = 8;
+  google.protobuf.Timestamp run_at = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+  // Only set on jobs returned by Lease.
+  string lease_token = 12;
+  google.protobuf.Timestamp lease_expires_at = 13;
+  string last_error = 14;
+  string idempotency_key = 15;
+  // W3C trace context captured when the job was enqueued.
+  map<string, string> trace_context = 16;
+}
+
+message EnqueueRequest {
+  string queue = 1;
+  string type = 2;
+  bytes payload = 3;
+  // Higher runs first. Default 0.
+  int32 priority = 4;
+  // Optional delay before the job becomes ready.
+  google.protobuf.Duration delay = 5;
+  // 0 means the server default.
+  int32 max_attempts = 6;
+  string idempotency_key = 7;
+}
+
+message EnqueueResponse {
+  Job job = 1;
+  // True when an existing job matched the idempotency key.
+  bool deduplicated = 2;
+}
+
+message LeaseRequest {
+  string queue = 1;
+  string worker_id = 2;
+  // Maximum number of jobs to return. Defaults to 1.
+  int32 max_jobs = 3;
+  // How long the worker owns the jobs. Defaults to the server setting.
+  google.protobuf.Duration lease_duration = 4;
+  // How long to wait for a job before returning an empty response.
+  google.protobuf.Duration wait = 5;
+}
+
+message LeaseResponse {
+  repeated Job jobs = 1;
+}
+
+message AckRequest {
+  string job_id = 1;
+  string lease_token = 2;
+}
+
+message AckResponse {}
+
+message NackRequest {
+  string job_id = 1;
+  string lease_token = 2;
+  string error = 3;
+  // Skip the remaining retries and dead-letter the job now.
+  bool permanent = 4;
+}
+
+message NackResponse {
+  JobStatus status = 1;
+  // When the next attempt becomes available (unset if the job died).
+  google.protobuf.Timestamp retry_at = 2;
+}
+
+message GetJobRequest {
+  string id = 1;
+}
+
+message GetJobResponse {
+  Job job = 1;
+}
+
+message GetQueueStatsRequest {
+  // Empty means all queues.
+  string queue = 1;
+}
+
+message QueueStats {
+  string queue = 1;
+  int64 scheduled = 2;
+  int64 pending = 3;
+  int64 leased = 4;
+  int64 succeeded = 5;
+  int64 dead = 6;
+}
+
+message GetQueueStatsResponse {
+  repeated QueueStats queues = 1;
+}

@@ -1,0 +1,21 @@
+# build output
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# local config and secrets
+.env
+.env.*
+!.env.example
+
+# editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# helm packages
+deploy/helm/*.tgz
+
+RESUME_FACTS.md
