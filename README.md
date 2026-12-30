@@ -8,7 +8,7 @@ A distributed task queue in Go. Producers and workers talk to the server over gR
 - **Leader election** with a Postgres advisory lock: any number of server instances serve the API, exactly one runs the scheduler and reaper.
 - **Worker SDK** (`pkg/worker`) with a bounded pool, panic recovery, trace propagation and graceful shutdown on SIGTERM.
 - **Observability**: Prometheus metrics, OpenTelemetry traces propagated from `Enqueue` into the worker span, structured `slog` JSON logs, a Grafana dashboard.
-- **Deploy**: distroless Dockerfile, docker-compose, Kubernetes manifests and a Helm chart.
+- **Deploy**: distroless Dockerfile, docker-compose, Kubernetes manifests and a Helm chart (smoke-tested on kind in CI).
 
 ## Architecture
 
@@ -88,15 +88,58 @@ Or point `TQ_DATABASE_URL` and `TQ_REDIS_URL` at your own Postgres and Redis (se
 
 ### Kubernetes
 
+The Helm chart lives in `deploy/helm/taskqueue` (plain manifests for `kubectl apply -k` are in `deploy/k8s`).
+
 ```bash
 kubectl create secret generic taskqueue-secrets \
   --from-literal=database-url='postgres://...' --from-literal=redis-url='redis://...'
-kubectl apply -k deploy/k8s
-# or
 helm install tq deploy/helm/taskqueue --set existingSecret=taskqueue-secrets --set worker.enabled=true
 ```
 
-The manifests include a Deployment, Service (plus a headless one for per-call gRPC balancing), ConfigMap, HPA, PodDisruptionBudget, and liveness/readiness/startup probes (`/healthz`, `/readyz` on the metrics port). `/readyz` checks Postgres.
+#### Try it on kind
+
+Needs Docker, [kind](https://kind.sigs.k8s.io), kubectl and Helm.
+
+```bash
+make kind-up        # two-node kind cluster
+make deploy-kind    # build both images, load them into kind, install Postgres + Redis + the chart
+make smoke          # port-forward the Service, enqueue a job over gRPC, wait for a worker to finish it
+make kind-down
+make helm-lint      # helm lint + template, plus kubeconform when installed (no cluster needed)
+```
+
+`deploy/kind/` holds the kind cluster config, throwaway Postgres and Redis manifests (emptyDir, test-only credentials) and the chart values used for the test cluster. CI runs the same targets in a `kind` job (`helm/kind-action`); a separate `helm` job runs `helm lint`, `helm template` and `kubeconform -strict` against the rendered chart.
+
+```mermaid
+flowchart LR
+    subgraph kind cluster
+        direction LR
+        C[smoke test<br/>via port-forward] -- Enqueue / GetJob --> SVC[Service]
+        SVC --> SRV[server Deployment<br/>2 pods]
+        WRK[worker Deployment<br/>2 pods] -- Lease / Ack --> SVC
+        SRV --> PG[(Postgres)]
+        SRV --> RD[(Redis)]
+        HPA1[HPA] -.-> SRV
+        HPA2[HPA] -.-> WRK
+        PDB[PDBs] -.-> SRV
+        PDB -.-> WRK
+    end
+```
+
+#### Chart design decisions
+
+| Decision | Why |
+| --- | --- |
+| Separate server and worker Deployments | They scale on different signals and the worker image is the part users replace with their own handlers (`worker.image.*`). Both have their own HPA (CPU) and PodDisruptionBudget. |
+| Secret holds only the connection strings | `existingSecret` references one you manage; the inline `databaseUrl`/`redisUrl` path exists for trying the chart out and is `required`, so an install without either fails at template time instead of crash-looping. |
+| ConfigMap checksum annotation | A config change rolls the server pods. |
+| Server probes: `/healthz` (liveness, startup) and `/readyz` (readiness) | `/readyz` checks Postgres, so a pod that lost its database leaves the Service endpoints without being restarted. |
+| Worker probes: `/healthz` on `TQ_HEALTH_ADDR` (default `:8081`) | Workers take no inbound traffic, so the check only says the process is serving. |
+| Headless Service next to the ClusterIP one | gRPC multiplexes over one connection, so a ClusterIP balances per connection, not per call; clients that want per-call balancing dial the headless name with `round_robin`. |
+| `maxUnavailable: 0` rolling update, slow HPA scale-down | Server rollouts never drop capacity. Workers drain in-flight jobs on SIGTERM, so scale-down is delayed (5 min stabilization) and `terminationGracePeriodSeconds` exceeds the drain timeout. |
+| Non-root, read-only root filesystem, all capabilities dropped | Possible because the images are distroless static binaries. |
+
+Not covered: the kind job does not install metrics-server, so the HPAs are disabled there (their manifests are schema-validated, but no scaling behaviour was exercised), and the chart has no NetworkPolicy or Ingress.
 
 ## Using the SDK
 
