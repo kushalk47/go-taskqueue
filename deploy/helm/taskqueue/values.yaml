@@ -56,8 +56,17 @@ worker:
   image:
     repository: ghcr.io/kushalk47/go-taskqueue-worker
     tag: ""
+    pullPolicy: ""   # defaults to image.pullPolicy
   queue: default
   concurrency: 4
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
   resources:
     requests:
       cpu: 100m

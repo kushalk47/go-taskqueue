@@ -7,7 +7,9 @@ metadata:
     {{- include "taskqueue.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
 spec:
+  {{- if not .Values.worker.autoscaling.enabled }}
   replicas: {{ .Values.worker.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "taskqueue.selectorLabels" . | nindent 6 }}
@@ -26,6 +28,10 @@ spec:
       containers:
         - name: worker
           image: "{{ .Values.worker.image.repository }}:{{ .Values.worker.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.worker.image.pullPolicy | default .Values.image.pullPolicy }}
+          ports:
+            - name: health
+              containerPort: 8081
           env:
             - name: TQ_SERVER_ADDR
               value: "{{ include "taskqueue.fullname" . }}:{{ .Values.service.grpcPort }}"
@@ -33,6 +39,19 @@ spec:
               value: {{ .Values.worker.queue | quote }}
             - name: TQ_CONCURRENCY
               value: {{ .Values.worker.concurrency | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 5
+            failureThreshold: 2
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           securityContext:
