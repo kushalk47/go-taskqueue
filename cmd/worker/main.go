@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"strconv"
 	"time"
@@ -77,6 +78,22 @@ func run(log *slog.Logger) error {
 		}
 		return nil
 	})
+
+	// Liveness endpoint for Kubernetes probes. The worker has no inbound
+	// traffic, so "the process is up and serving" is the only meaningful signal.
+	health := &http.Server{
+		Addr:              env("TQ_HEALTH_ADDR", ":8081"),
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+		}),
+	}
+	go func() {
+		if err := health.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("health server", "err", err)
+		}
+	}()
+	defer func() { _ = health.Close() }()
 
 	return w.RunWithSignals(ctx)
 }
